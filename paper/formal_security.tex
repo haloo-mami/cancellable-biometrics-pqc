@@ -1,0 +1,44 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,booktabs,hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{corollary}{Corollary}
+\newtheorem{proposition}{Proposition}
+\newtheorem{assumption}{Assumption}
+\newtheorem{definition}{Definition}
+\title{Conditional Security Analysis of Keyed Fingerprint Sketch Templates}
+\author{Research manuscript draft}
+\date{17 October 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+We give explicit conditional reductions for exported fingerprint sketch tags
+under a protected external secret, together with matching-correctness and
+trusted-state revocation arguments. We distinguish these statements from
+unconditional biometric non-invertibility, full-service security and statistical
+accuracy guarantees. Saved experimental evidence is checked independently of
+the mathematical assumptions. Full-secret-compromise attacks succeed in the
+reported experiments, and no unconditional four-property claim is made.
+\end{abstract}
+\input{security_section.tex}
+\input{verified_results.tex}
+\begin{thebibliography}{9}
+\bibitem{rfc2104}
+H. Krawczyk, M. Bellare, and R. Canetti.
+HMAC: Keyed-Hashing for Message Authentication. RFC 2104, 1997.
+\url{https://www.rfc-editor.org/rfc/rfc2104.html}.
+\bibitem{bellare2006}
+M. Bellare. New Proofs for NMAC and HMAC: Security Without Collision-Resistance.
+CRYPTO, 2006; extended version in Journal of Cryptology, 2015.
+\url{https://eprint.iacr.org/2006/043}.
+\bibitem{charikar2002}
+M. S. Charikar. Similarity Estimation Techniques from Rounding Algorithms.
+Proceedings of STOC, pp. 380--388, 2002.
+\url{https://doi.org/10.1145/509907.509965}.
+\bibitem{gomezbarrero2018}
+M. Gomez-Barrero, J. Galbally, C. Rathgeb, and C. Busch.
+General Framework to Evaluate Unlinkability in Biometric Template Protection
+Systems. IEEE Transactions on Information Forensics and Security, 2018.
+Author preprint: \url{https://arxiv.org/abs/2311.04633}.
+\end{thebibliography}
+\end{document}

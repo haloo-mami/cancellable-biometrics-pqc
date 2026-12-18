@@ -1,0 +1,371 @@
+% Manuscript section: requires amsmath, amssymb, amsthm, hyperref.
+% The theorem environments are defined in formal_security.tex.
+\section{Construction and scope}
+\label{sec:construction}
+
+We analyze exported protected-template payloads, rather than a complete biometric
+service. Our statements are conditional mathematical reductions, not
+machine-checked proofs or certification. They do not establish resistance after
+all secrets are exposed. The experiments reported below include successful
+accepted-substitute attacks under that stronger exposure model.
+
+Let $X$ denote a finite-precision fingerprint embedding or a collection of
+enrollment embeddings. Enrollment normalizes their centroid. Let $Q$ contain
+the feature source, sketch parameters, enrollment count, and optional sector
+size. For an enrollment $j$, let $A_j$ be its transformation key, $S_j$ its
+independent local tag seed, $N_j$ its nonce, and
+$C_j=(\mathsf{application},\mathsf{handle},\mathsf{version},\mathsf{modelHash})$
+its public context. Operational issuance samples $A_j,S_j,N_j$ independently
+from $\{0,1\}^{256}$ and the handle from $\{0,1\}^{128}$.
+
+Write $c(C)$ for the exact canonical-JSON context wrapper in
+\texttt{TaggedProtector.context\_bytes}, and $q(Q)$ for canonical JSON of the
+configuration. The root secret $P\gets\{0,1\}^{\lambda}$, with $\lambda=256$,
+is externally managed. The implementation publishes
+$I=\operatorname{SHA256}(\mathsf{pepperIdDomain}\Vert P)$.
+With $F_K(m)=\operatorname{HMAC\!\mbox{-}\!SHA256}_K(m)$, define
+\begin{align}
+ d_j&=D_{\mathrm{kdf}}\Vert c(C_j)\Vert q(Q)\Vert N_j\Vert S_j,\\
+ K_j&=F_P(d_j),\\
+ a_{j,i}(v)&=D_{\mathrm{tag}}\Vert c(C_j)\Vert q(Q)\Vert N_j
+                  \Vert\operatorname{LE16}(i)\Vert\operatorname{U8}(v),\\
+ T_{j,i}&=F_{K_j}(a_{j,i}(v_{j,i})).
+\end{align}
+Here $v_{j,i}$ is a $b$-bit sketch block, or a folded sector code, with
+$1\leq b\leq8$. All domain strings are the literal constants in
+\texttt{tagged.py}; in particular the tag domain changes with the scheme and
+folding mode. Nonces and seeds have fixed 32-byte lengths. Canonical JSON is
+self-delimiting and the final integers have fixed widths, so the supported
+typed encodings are unambiguous. Different indices produce different messages,
+even when their block values coincide. Code generation does not use $P$.
+
+The protected payload contains tags, $C_j,N_j,Q$, scheme identifiers and $I$.
+The account-bearing envelope returned by \texttt{TaggedVault.export} also
+contains a literal subject identifier and is outside our unlinkability claim.
+The direct public-template artifacts contain only the nested protected payload.
+The effective key is also used in registry authentication and response-key
+derivation; those transcripts are not covered by the payload privacy theorem.
+
+\section{Leakage, assumptions, and advantage convention}
+
+\begin{definition}[Declared leakage]
+Let $W$ include public model/configuration/context/nonces and the local keys
+and seeds exposed by the threat model. Let $Z$ denote arbitrary declared
+auxiliary information about the biometric source. Before generating $I$, the
+efficiently generated joint source $(X,Z,W)$ is independent of $P$.
+The leakage $L$ consists of $(W,I)$ and the equivalence relation on observed
+tag positions defined by equality of both the derivation input $d_j$ and the
+complete tag message $a_{j,i}(v_{j,i})$. Repeated derivation inputs reuse a key.
+The same code at different indices is not an equality class.
+\end{definition}
+
+The attacker may know both local keys, the model, and the transformation. It
+does not receive $P$ or $K_j$ and has no tagging, enrollment, or verification
+oracle. Process compromise, memory disclosure, side channels, public account
+correlation, timing correlation and capture attacks require separate analysis.
+In ordinary issuance, one payload per fresh context has no repeated tag-message
+classes; repeated payloads or query tags within one context can reveal equality.
+
+For distributions $U,V$, an allowed efficient test $D$ has output gap
+$|\Pr[D(U)=1]-\Pr[D(V)=1]|$. All $\epsilon$ values below bound that gap for
+the appropriate reduction's running time, number of users, and query lengths.
+They are symbolic assumptions, not empirical or numerical SHA-256 estimates.
+
+\begin{assumption}[KDF security with the published identifier]
+\label{ass:kdf}
+For at most $r$ distinct supported inputs $d_j$, replacing the derived keys
+$F_P(d_j)$ by a consistently sampled random function on those inputs changes
+the output probability of any allowed test by at most
+$\epsilon_{\mathrm{KDF}\mid I}$, even given $I$ and the declared source
+information. Each distinct input receives an independent uniform
+$\lambda$-bit output.
+\end{assumption}
+
+This auxiliary-information assumption is stronger than ordinary HMAC PRF
+security. Publishing a deterministic hash of $P$ is not justified merely by
+citing an ordinary PRF theorem. It also gives an offline verifier for guesses
+of $P$, so a human password is not an acceptable root secret. Our results do
+not prove this assumption for the concrete instantiation.
+
+\begin{assumption}[Tag-function PRF security]
+\label{ass:tag-prf}
+For an independent uniform effective key, HMAC-SHA256 can be replaced by a
+random function on tag-domain messages, with output-gap cost
+$\epsilon_{\mathrm{PRF},j}$ for the $j$th effective-key hybrid.
+The ordinary HMAC analyses provide the cryptographic background, not a
+certification of this biometric composition~\cite{rfc2104,bellare2006}.
+\end{assumption}
+
+For $r$ distinct derivation inputs define the conservative bound
+\begin{equation}
+ \delta_r=\epsilon_{\mathrm{KDF}\mid I}
+     +\sum_{j=1}^{r}\epsilon_{\mathrm{PRF},j}
+     +\frac{r(r-1)}{2^{\lambda+1}}.
+ \label{eq:delta}
+\end{equation}
+The last term handles accidental equalities among the uniformly replaced
+effective keys. It can instead be absorbed into a multiuser PRF bound that
+already handles key collisions. The root secret's uniform sampling and
+protection are assumptions; key length alone cannot verify either condition.
+
+\section{Conditional template privacy and reconstruction}
+
+\begin{theorem}[Payload simulation]
+\label{thm:simulation}
+Under Assumptions~\ref{ass:kdf}--\ref{ass:tag-prf} there is an efficient simulator $\mathsf{Sim}$ using
+only $L$ such that, for every allowed efficient test $D$,
+\begin{equation}
+ \left|\Pr[D(X,Z,V)=1]
+       -\Pr[D(X,Z,\mathsf{Sim}(L))=1]\right|\leq\delta_r,
+ \label{eq:simulation}
+\end{equation}
+where $V=(W,I,\{\text{honestly generated protected payloads}\})$ includes all
+declared exposed local material as well as public data. The biometric and side information remain jointly
+distributed as sampled; including them in this mathematical test strengthens
+the statement and does not give them to the operational attacker.
+\end{theorem}
+
+\begin{proof}
+In $H_0$ generate the real payloads. In $H_1$ replace the KDF outputs on distinct
+$d_j$ by independent uniform keys, reusing outputs on repeated inputs. The
+first transition costs at most $\epsilon_{\mathrm{KDF}\mid I}$ by Assumption~\ref{ass:kdf},
+also when the reduction retains $X,Z$ for its final test. The probability of
+an effective-key collision is at most $\binom{r}{2}2^{-\lambda}$.
+
+Without conditioning the sampled keys, replace the tag function associated
+with each distinct derivation label by an independent random function through
+$r$ ordinary multiuser hybrids. A reduction samples and knows the keys of
+the other labels and reuses its oracle for repeated occurrences of its target
+label. Assumption~\ref{ass:tag-prf} bounds the total cost by
+$\sum_j\epsilon_{\mathrm{PRF},j}$. This argument already handles independently
+sampled keys; retaining the key-collision allowance in
+Equation~\eqref{eq:delta} is conservative. The ideal view is simulated by
+assigning an independent uniform $\lambda$-bit string to each distinct
+message class in $L$ and reusing the string for repeated classes. Sampling is
+\emph{with replacement}: different classes may collide, exactly as random
+function outputs can. Class identifiers and all public fields are already
+in $L$, so the simulator never needs a sketch value or embedding. Applying
+the triangle inequality and retaining the conservative collision allowance proves
+Equation~\eqref{eq:simulation}.
+\end{proof}
+
+\begin{corollary}[Recovery relative to existing knowledge]
+\label{cor:recovery}
+Let $R(X,\widehat X,Z)$ be an efficiently decidable reconstruction-success
+relation independent of the unknown root secret. For every efficient
+reconstruction algorithm $\mathcal A$,
+\begin{equation}
+ \Pr[R(X,\mathcal A(V,Z),Z)]
+ \leq
+ \underbrace{\mathbb E_{L,Z}\!\left[
+        \sup_y\Pr[R(X,y,Z)\mid L,Z]\right]}_{p_{\mathrm{prior}}(R\mid L,Z)}
+ +\delta_r.
+ \label{eq:recovery}
+\end{equation}
+For exact recovery of the finite-precision representation,
+$p_{\mathrm{prior}}=\mathbb E_{L,Z}\max_x\Pr[X=x\mid L,Z]$.
+\end{corollary}
+
+\begin{proof}
+Use Theorem~\ref{thm:simulation} with the efficient test that runs
+$\mathcal A$ and evaluates $R$. In the ideal world, the candidate is generated
+from $(L,Z)$ and fresh simulator randomness, hence is conditionally independent
+of $X$ given $(L,Z)$. Its conditional success is no larger than the best fixed
+candidate for that conditional source. Average over $(L,Z)$ and add $\delta_r$.
+No efficient conditional sampler for $X$ is required.
+\end{proof}
+
+The corollary bounds \emph{additional} reconstruction power provided by the
+tags. It does not prove that $p_{\mathrm{prior}}$ is small. The current data do
+not estimate conditional biometric min-entropy, and no claim such as
+``reconstruction probability $2^{-256}$'' follows. For accepted substitutes,
+use a pepper-independent folded-code acceptance relation and separately account
+for tag collisions; do not silently equate that relation with exact recovery.
+
+\section{Conditional cross-application unlinkability}
+
+\begin{theorem}[Metadata-matched linkage game]
+\label{thm:unlinkability}
+Consider world 0, in which two applications enroll the same biometric source,
+and world 1, in which they enroll independently sampled sources. In both worlds
+use fresh independent enrollment material and distinct derivation contexts.
+Suppose the joint distributions of $(L,Z)$ agree between the worlds, including
+application/version metadata, pepper identifiers, and repeated-message patterns.
+If each world satisfies Theorem~\ref{thm:simulation} with bound $\delta_r$,
+then any efficient test has output gap at most $2\delta_r$. In a balanced
+challenge game, its guessing success exceeds $1/2$ by at most $\delta_r$.
+\end{theorem}
+
+\begin{proof}
+Replace the real view of each world by its simulated view. Each replacement
+costs at most $\delta_r$. Since $(L,Z)$ has the same distribution, the two
+simulated views have the same distribution. The triangle inequality gives
+the $2\delta_r$ output-gap bound. Balanced guessing advantage above $1/2$
+is half that gap.
+\end{proof}
+
+This game excludes linkage already present in metadata. The public $I$ links
+use of the same deployment secret. A global secret shared by many accounts is
+not by itself a same-biometric identifier, but a user-specific identifier
+reused across applications can trivially violate the metadata-matching premise.
+Shared account names, enrollment timing, and mismatched version histories can
+also violate it. Near-chance AUC for a few empirical attackers is supporting
+evidence and does not establish the universal hypothesis of this theorem.
+
+\section{Matching correctness and accuracy limits}
+
+\begin{theorem}[Preservation of a fixed sketch matcher]
+\label{thm:matching}
+Consider a fixed collection of valid same-context comparisons, chosen
+independently of the effective tag-function outputs. Let $M$ count all
+unequal-code position comparisons in that collection. Equal codes always
+produce equal tags. Under the ideal random-function model, the probability
+that any unequal-code comparison has equal tags is at most $M2^{-\lambda}$.
+For the real external-secret construction this event is bounded by
+$M2^{-\lambda}+\delta_r$. Outside that event, every protected matching score
+and threshold decision equals the corresponding folded-code score and decision.
+\end{theorem}
+
+\begin{proof}
+Equal codes at the same position give identical function inputs, so their
+tags are equal deterministically. Unequal codes give different inputs. Their
+ideal outputs agree with probability $2^{-\lambda}$; the union bound over
+$M$ comparisons needs no independence between those collision events.
+Theorem~\ref{thm:simulation}'s hybrids transfer the event bound to the real
+scheme. Without unequal-code collisions, each position's equality indicator
+is unchanged, so its average and any fixed threshold decision are unchanged.
+\end{proof}
+
+If a comparison is selected after seeing many tags, count all relevant queried
+pairs, rather than only the final chosen pair. The theorem concerns the sketch
+matcher, not the original biometric matcher; matching sketch values among
+different fingers can cause false acceptance without any HMAC collision.
+
+\begin{proposition}[Ideal Gaussian hyperplane score]
+\label{prop:performance}
+Let $u,v$ be fixed unit feature vectors, chosen independently of an iid
+isotropic Gaussian hyperplane matrix. Put
+$\theta=\arccos(u^\top v)$ and $p=1-\theta/\pi$.
+For $m$ independent blocks of $b$ signs without folding, the block-match
+score $S$ satisfies
+\begin{equation}
+ \mathbb E[S]=p^b,\qquad
+ \Pr[|S-p^b|\geq\eta]\leq 2\exp(-2m\eta^2).
+ \label{eq:angular}
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+Rotational symmetry reduces the sign comparison to the plane spanned by
+$u,v$. The fraction of normal directions giving different signs is
+$\theta/\pi$, so one sign agrees with probability $p$, as in angular
+hashing~\cite{charikar2002}. Independence gives block equality probability
+$p^b$. The $m$ block indicators are independent Bernoulli variables.
+For a centered Bernoulli variable $Y$, the second derivative of its log
+moment-generating function is a tilted Bernoulli variance, at most $1/4$;
+integrating twice gives $\log\mathbb E e^{tY}\leq t^2/8$.
+Markov's inequality for the sum, with $t=4\eta$, gives the upper-tail bound
+$\exp(-2m\eta^2)$. Apply the same argument to the negative sum and add the tails.
+\end{proof}
+
+This proposition is an ideal geometric statement. The implementation uses a
+finite-precision keyed hyperplane expander, and diffusion features depend on
+transformation-key material. Transfer requires separately justifying the iid
+and feature-independence idealization; we do not prove that justification here.
+Neither the proposition nor Theorem~\ref{thm:matching} guarantees preserved
+EER, FAR or TAR on a new population. Those remain empirical quantities.
+
+\section{Revocation under trusted state}
+
+\begin{proposition}[Stale versions and consumed challenges]
+\label{prop:revocation}
+Assume durable, monotone, single-writer state with no rollback, successful
+completion of each operation, and unique challenge values. After revocation,
+verification of that inactive enrollment is rejected. After renewal, an
+unaltered response bound to a predecessor version/context is rejected. A
+previously processed challenge response is rejected on reuse.
+\end{proposition}
+
+\begin{proof}
+Verification first requires an active enrollment. Revocation marks the old
+record inactive and removes its local key entries. Renewal enrolls a new
+monotonically incremented version with fresh random keys, nonce and handle.
+The verifier requires both the pending session version and the query context
+to match the active enrollment, so a predecessor response fails those checks.
+Challenge lookup removes the entry before processing; a second lookup of a
+consumed unique value fails. These statements are invariants of the specified
+transitions and follow directly by inspection of those guards.
+\end{proof}
+
+For $q$ independent uniform 256-bit challenges, a repeated value has probability
+at most $\binom q2 2^{-256}$; unique challenges are thus a probabilistic
+implementation premise. This proposition is not a MAC-forgery theorem, does
+not cover a modified response forging the new context, and does not establish
+crash atomicity, concurrent-writer safety, rollback resistance, secure memory
+erasure, backup deletion, or physical isolation of the external secret.
+
+\section{Full-secret exposure and XOR folding}
+
+\begin{proposition}[Finite-domain enumeration and XOR fibers]
+\label{prop:exposure}
+Given an effective tag key and its public context, all tag-compatible code
+values at $m$ positions can be enumerated with at most $m2^b$ HMAC evaluations.
+Each candidate set contains the true code; it is unique if the per-position
+tag map is injective on that finite domain. For $s$ unconstrained $b$-bit
+blocks, each fixed XOR value has exactly $2^{b(s-1)}$ preimages.
+\end{proposition}
+
+\begin{proof}
+Evaluate every code $v\in\{0,\ldots,2^b-1\}$ at each tag position and retain
+the values whose outputs equal the stored tag. The true code must be retained.
+For XOR, choose the first $s-1$ blocks arbitrarily; their XOR with the fixed
+output uniquely determines the final block. These choices are in bijection
+with the fiber, proving the cardinality.
+\end{proof}
+
+This algebraic many-to-one property does not prove embedding reconstruction
+resistance: real embeddings impose additional constraints. For two 8-bit
+blocks, a fixed XOR has 256 preimages, not 65,536. Our full-secret adaptive
+attacks find accepted substitutes, so no all-secrets-compromised preimage
+resistance claim is made. More generally, if a fixed known verifier accepts
+an independently drawn attacker candidate with probability $p$, then $q$
+independent attempts succeed with probability $1-(1-p)^q$. This follows from
+the probability $(1-p)^q$ that all attempts fail. An empirical FAR is not a
+proof of the relevant population or target-specific value of $p$.
+
+\section{Relation to the reported evidence}
+
+The tables are generated from the saved score arrays by
+\texttt{tools/verify\_paper\_results.py}. The verifier checks saved recognition
+metrics, validation thresholds, the paired 200-replicate identity-weighted
+bootstrap intervals, linkage metrics, attack counts, lifecycle flags and the
+recorded source/model/input hashes. This checks internal consistency, not
+authenticity of the original data, cryptographic assumptions, or a complete
+replay of the secret-dependent experiments.
+
+The protected-secret experiment logs zero \emph{complete sketch-decoding}
+successes on 15 targets per dataset. It does not log partial block-recovery
+counts. After full effective-secret exposure, accepted substitutes were found
+on 15/15 targets per dataset. Physical fingerprint reconstruction and exact
+original-embedding recovery were not evaluated as experiments.
+
+All eleven lifecycle operational checks pass on each of 15 test fingers per
+dataset in two applications; genuine acceptance is a separate outcome and is
+not perfect. Cross-application and cross-renewal linkage AUCs are near chance
+for the selected attacks. The histogram linkability estimator follows the
+framework of Gomez-Barrero et al.~\cite{gomezbarrero2018}; fixed coarse bins
+can collapse narrowly concentrated scores and yield $D_{\mathrm{sys}}=0$
+without establishing perfect unlinkability.
+
+Using paired original/protected comparisons, DB2A and NIST improve point EER,
+whereas DB3A degrades by 1.405 percentage points, exceeding the predeclared
+one-point margin. None of the conditional 95\% EER-change intervals has an
+upper endpoint below that margin. No population non-inferiority or equivalence
+claim is supported. Finger labels are inferred and unverified, and original
+extractor provenance is unknown. These limitations must accompany the tables.
+
+The exhaustive checker in \texttt{tools/check\_finite\_model.py} verifies tiny
+ideal random-function distributions and an abstract bounded transition model.
+It does not execute the real vault and is not a proof assistant verifying these
+cryptographic reductions. The assumptions and proof-to-implementation mapping
+still require independent cryptographic review.
